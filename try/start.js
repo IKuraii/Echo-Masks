@@ -27,16 +27,57 @@
       }, key, data.subarray(12));
     }
 
-    const bytes = await openFile('content.bin', 'content-v1');
+    const bytes = await openFile('content.bin?v=2', 'content-v1');
     const { pages, files } = JSON.parse(new TextDecoder().decode(bytes));
     const page = pages[Number(new URLSearchParams(location.search).get('p'))] || pages[0];
     const urls = new Map();
     const asset = (data,type) => URL.createObjectURL(new Blob([data],{type}));
-    await Promise.all(page.assets.map(async name => {
-      const [file,type] = files[name];
-      urls.set(name, asset(await openFile(file,name),type));
-    }));
+    const pending = new Map();
+    async function load(name) {
+      if (urls.has(name)) return urls.get(name);
+      if (!pending.has(name)) {
+        const [file,type] = files[name];
+        pending.set(name,openFile(file,name).then(data => {
+          urls.set(name,asset(data,type));
+          return urls.get(name);
+        }).finally(() => pending.delete(name)));
+      }
+      return pending.get(name);
+    }
+
+    // Each encrypted image is fetched once, only for the selected view.
+    window.previewArt = name => load('art/web/' + name);
+    window.preloadNext = () => {
+      if (navigator.connection?.saveData) return;
+      for (const name of pages[1].assets) {
+        if (urls.has(name)) continue;
+        fetch(files[name][0], {credentials:'omit', redirect:'error', referrerPolicy:'no-referrer',priority:'low'})
+          .then(response => response.arrayBuffer()).catch(() => {});
+      }
+    };
+    const required = new Set(page.assets);
+    const deferred = new Set();
+    for (const {paths, media, storage, masks} of page.variants) {
+      const query = media && matchMedia(media);
+      let second = query?.matches;
+      if (storage) {
+        try {
+          const player = JSON.parse(sessionStorage.getItem(storage));
+          second = typeof player?.name === 'string' && player.name.trim() && player.name.length <= 24 && masks.includes(player.mask);
+        } catch { second = false; }
+      }
+      paths.forEach(path => deferred.add(path));
+      required.delete(paths[second ? 0 : 1]);
+      if (query) query.addEventListener('change', async () => {
+        try {
+          await load(paths[query.matches ? 1 : 0]);
+          document.getElementById('view').textContent = replaceAssets(page.styles);
+        } catch { /* Keep the last loaded background if the device goes offline. */ }
+      });
+    }
+    await Promise.all(Array.from(required,load));
     const replaceAssets = s => s.replace(/art\/[\w./-]+\.(?:webp|svg|ttf)/g, name => {
+      if (deferred.has(name) && !urls.has(name)) return "data:,";
       if (!urls.has(name)) throw new Error();
       return urls.get(name);
     });
