@@ -27,7 +27,7 @@
       }, key, data.subarray(12));
     }
 
-    const bytes = await openFile('content.bin?v=2', 'content-v1');
+    const bytes = await openFile('content.bin?v=012', 'content-v1');
     const { pages, files } = JSON.parse(new TextDecoder().decode(bytes));
     const page = pages[Number(new URLSearchParams(location.search).get('p'))] || pages[0];
     const urls = new Map();
@@ -49,7 +49,9 @@
     window.previewArt = name => load('art/web/' + name);
     window.preloadNext = () => {
       if (navigator.connection?.saveData) return;
+      const skip = new Set(pages[1].variants.map(({media,paths}) => paths[matchMedia(media).matches ? 0 : 1]));
       for (const name of pages[1].assets) {
+        if (skip.has(name)) continue;
         if (urls.has(name)) continue;
         fetch(files[name][0], {credentials:'omit', redirect:'error', referrerPolicy:'no-referrer',priority:'low'})
           .then(response => response.arrayBuffer()).catch(() => {});
@@ -57,15 +59,9 @@
     };
     const required = new Set(page.assets);
     const deferred = new Set();
-    for (const {paths, media, storage, masks} of page.variants) {
-      const query = media && matchMedia(media);
-      let second = query?.matches;
-      if (storage) {
-        try {
-          const player = JSON.parse(sessionStorage.getItem(storage));
-          second = typeof player?.name === 'string' && player.name.trim() && player.name.length <= 24 && masks.includes(player.mask);
-        } catch { second = false; }
-      }
+    for (const {paths, media} of page.variants) {
+      const query = matchMedia(media);
+      const second = query.matches;
       paths.forEach(path => deferred.add(path));
       required.delete(paths[second ? 0 : 1]);
       if (query) query.addEventListener('change', async () => {
