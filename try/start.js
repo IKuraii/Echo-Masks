@@ -32,7 +32,7 @@
       }, key, data.subarray(12));
     }
 
-    const bytes = await openFile('content.bin?v=013', 'content-v1');
+    const bytes = await openFile('content.bin?v=11', 'content-v1');
     const { pages, files } = JSON.parse(new TextDecoder().decode(bytes));
     const page = pages[Number(new URLSearchParams(location.search).get('p'))] || pages[0];
     if (english) { page.title=page.titleEN; page.body=page.bodyEN; }
